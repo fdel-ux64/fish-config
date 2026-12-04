@@ -39,6 +39,12 @@ function create_archive --description "Create archive with smart format detectio
     # -------------------------
     set source (string replace -r '/$' '' $argv[1])
 
+    if not test -e "$source"
+        and not test -L "$source"
+        echo "Error: source does not exist: $argv[1]"
+        return 1
+    end
+
     if test (count $argv) -ge 2
         set raw $argv[2]
         if string match -qr '/$' "$raw"
@@ -127,10 +133,10 @@ function create_archive --description "Create archive with smart format detectio
         else if isatty stdin
             echo "Archive already exists: $output"
             read --prompt-str "Overwrite? [y/N] " confirm
-            if string match -qri 'y' "$confirm"
+            if string match -qri y "$confirm"
                 rm -f "$output"
             else
-                echo "Aborted"
+                echo Aborted
                 return 1
             end
         else
