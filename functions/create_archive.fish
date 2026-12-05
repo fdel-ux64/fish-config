@@ -7,16 +7,18 @@ function create_archive --description "Create archive with smart format detectio
         echo "Options:"
         echo "  -f/--type TYPE    tar | tar.gz | tgz | tar.zst (default: tar.zst)"
         echo "  -F/--force        Overwrite existing archive (no prompt)"
+        echo "  -d/--date         Append today's date (YYYY-MM-DD) to the name"
         echo "  -h/--help         Show help"
         echo
         echo "Examples:"
         echo "  create_archive project"
         echo "  create_archive project backup.tar.gz"
         echo "  create_archive -f tar.gz project"
+        echo "  create_archive -d project"
         echo "  create_archive --force project"
     end
 
-    argparse 'f/type=' F/force h/help -- $argv
+    argparse 'f/type=' F/force d/date h/help -- $argv
     or return
 
     if set -q _flag_help
@@ -66,6 +68,8 @@ function create_archive --description "Create archive with smart format detectio
     if not string match -qr '^/' "$output"
         set output (pwd)/$output
     end
+    
+    set output (path normalize "$output")
 
     # -------------------------
     # Determine archive type
@@ -122,6 +126,14 @@ function create_archive --description "Create archive with smart format detectio
                 set type tar.zst
                 set output "$output.tar.zst"
         end
+    end
+
+    # -------------------------
+    # Optional date stamp
+    # -------------------------
+    if set -q _flag_date
+        set stamp (date +%F)
+        set output (string replace -r '(\.tar\.gz|\.tar\.zst|\.tar|\.tgz)$' '_'$stamp'$1' "$output")
     end
 
     # -------------------------
