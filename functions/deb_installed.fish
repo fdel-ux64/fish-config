@@ -12,6 +12,7 @@ function __deb_installed_help
     echo "  deb_installed month YYYY-MM      # a specific month, e.g. month 2026-06"
     echo "  deb_installed month NAME YEAR    # a specific month, e.g. month june 2026"
     echo "  deb_installed since DATE [until DATE]"
+    echo "  deb_installed last N             # the N most recent installs, any date"
     echo "  deb_installed count [OPTION]"
     echo "  deb_installed --refresh     # rebuild cache"
     echo "  deb_installed --cache on    # enable caching (default)"
@@ -26,6 +27,12 @@ function __deb_installed_help
     echo "    deb_installed -t days 3"
     echo "    deb_installed since 2026-07-01 --time"
     echo
+    echo "ORDER:"
+    echo "  Add --reverse (or -r) to show newest first. Works with date queries,"
+    echo "  'last N', 'package' and count output. Can be placed anywhere."
+    echo "    deb_installed days 7 --reverse"
+    echo "    deb_installed -r last 10"
+    echo
     echo "OPTIONS:"
     echo "  today        Packages installed today"
     echo "  yesterday    Packages installed yesterday"
@@ -36,6 +43,7 @@ function __deb_installed_help
     echo "  this-month   Packages installed this calendar month"
     echo "  last-month   Packages installed in the previous calendar month"
     echo "  month YYYY-MM  Packages installed in a specific month, e.g. month 2026-06 or month june 2026"
+    echo "  last N       The N most recently installed packages, any date"
     echo
     echo "ALIASES:"
     echo "  td  → today"
@@ -290,16 +298,27 @@ function deb_installed --description "List installed Debian/Ubuntu packages by i
     # relies on argv positions, e.g. 'days N', 'on DATE') is unaffected
     # regardless of where the user places the flag.
     set -l show_time 0
+    set -l reverse 0
     set -l __deb_filtered_argv
     for a in $argv
         switch (string lower -- $a)
             case --time -t
                 set show_time 1
+            case --reverse -r
+                set reverse 1
             case '*'
                 set -a __deb_filtered_argv $a
         end
     end
     set argv $__deb_filtered_argv
+
+    # Sort flags used by every listing: oldest first by default, newest first with --reverse
+    set -l sort_args -n
+    set -l date_sort
+    if test $reverse -eq 1
+        set sort_args -rn
+        set date_sort -r
+    end
 
     set -l arg (string lower -- $argv[1])
 
@@ -408,6 +427,7 @@ function deb_installed --description "List installed Debian/Ubuntu packages by i
     set -l n_days 0   # >0 when 'days N' was used; drives heading
     set -l on_date "" # non-empty when 'on DATE' was used; drives heading
     set -l month_arg "" # non-empty when 'month YYYY-MM' was used; drives heading
+    set -l last_n 0   # >0 when 'last N' was used; drives heading and limit
 
     # ---- package search mode ----
     if test "$arg" = package
@@ -438,7 +458,7 @@ function deb_installed --description "List installed Debian/Ubuntu packages by i
             end
         end
 
-        set -l sorted (printf "%s\n" $matched | sort -n)
+        set -l sorted (printf "%s\n" $matched | sort $sort_args)
         set -l cache_status "session cache"
         test $__deb_use_cache -eq 0; and set cache_status "live query"
         __display_deb_package_search "$raw_pattern" "$cache_status" $sorted
@@ -529,13 +549,28 @@ function deb_installed --description "List installed Debian/Ubuntu packages by i
             set s $parsed_month
             set e (env LC_ALL=en_US.UTF-8 date -d "$canonical_ym-01 +1 month 00:00" +%s)
             set month_arg $canonical_ym
+        case last
+            if test $count_mode -eq 1
+                echo "❌ 'last' can't be combined with count" >&2
+                return 1
+            end
+            set -l raw_n $argv[2]
+            if test -z "$raw_n"
+                echo "❌ 'last' requires a number  →  deb_installed last 10" >&2
+                return 1
+            end
+            if not string match -qr '^[1-9][0-9]*$' -- "$raw_n"
+                echo "❌ 'last' expects a positive integer, got: '$raw_n'" >&2
+                return 1
+            end
+            set last_n $raw_n
         case per-day
             printf "%s\n" $__deb_instlist_cache |
-                awk '{d=strftime("%Y-%m-%d",$1);c[d]++} END{for(d in c) print d,c[d]}' | sort
+                awk '{d=strftime("%Y-%m-%d",$1);c[d]++} END{for(d in c) print d,c[d]}' | sort $date_sort
             return
         case per-week
             printf "%s\n" $__deb_instlist_cache |
-                awk '{w=strftime("%Y-W%V",$1);c[w]++} END{for(w in c) print w,c[w]}' | sort
+                awk '{w=strftime("%Y-W%V",$1);c[w]++} END{for(w in c) print w,c[w]}' | sort $date_sort
             return
         case since until on this-week
         case ''
@@ -589,12 +624,18 @@ function deb_installed --description "List installed Debian/Ubuntu packages by i
                     d=strftime("%Y-%m-%d",$1); c[d]++
                 }
                 END { for (d in c) print d, c[d] }
-            ' | sort
+            ' | sort $date_sort
     else
+        set -l tail_arg +1
+        if test $last_n -gt 0
+            set tail_arg $last_n
+        end
         set -l res (
             printf "%s\n" $__deb_instlist_cache |
             awk -v s="$s" -v e="$e" '$1>=s && (e=="" || $1<e)' |
-            sort -n
+            sort -n |
+            tail -n $tail_arg |
+            sort $sort_args
         )
         set -l heading (__deb_period_label "$arg")
         if test -n "$on_date"
@@ -607,6 +648,8 @@ function deb_installed --description "List installed Debian/Ubuntu packages by i
             set heading "$week_start_label → $today_label"
         else if test $n_days -gt 0
             set heading "last $n_days days"
+        else if test $last_n -gt 0
+            set heading "last $last_n installed"
         else if test $freeform_date -eq 1
             set heading "since "(env LC_ALL=en_US.UTF-8 date -d @$s +%Y-%m-%d)
             if test -n "$e"
