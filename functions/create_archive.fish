@@ -1,24 +1,28 @@
 function create_archive --description "Create archive with smart format detection"
 
     function _archive_help
-        echo "Usage:"
-        echo "  create_archive [OPTIONS] <source> [output]"
+        echo " Usage:"
+        echo "   create_archive [OPTIONS] <source> [output]"
         echo
-        echo "Options:"
-        echo "  -f/--type TYPE    tar | tar.gz | tgz | tar.zst (default: tar.zst)"
-        echo "  -F/--force        Overwrite existing archive (no prompt)"
-        echo "  -d/--date         Append today's date (YYYY-MM-DD) to the name"
-        echo "  -h/--help         Show help"
+        echo " Options:"
+        echo "   -f/--type TYPE    tar | tar.gz | tgz | tar.zst (default: tar.zst)"
+        echo "   -F/--force        Overwrite existing archive (no prompt)"
+        echo "   -d/--date         Append today's date (YYYY-MM-DD) to the name"
+        echo "   -e/--exclude PAT  Exclude files or dirs matching PAT (repeatable)"
+        echo "   -h/--help         Show help"
         echo
-        echo "Examples:"
-        echo "  create_archive project"
-        echo "  create_archive project backup.tar.gz"
-        echo "  create_archive -f tar.gz project"
-        echo "  create_archive -d project"
-        echo "  create_archive --force project"
+        echo " Examples:"
+        echo "   create_archive myproject"
+        echo "   create_archive myproject backup.tar.gz"
+        echo "   create_archive -f tar.gz myproject"
+        echo "   create_archive --force myproject"
+        echo "   create_archive importantfolder ~/backups/"
+        echo "   create_archive -d myproject"
+        echo "   create_archive -e .git -e node_modules myproject"
+        echo "   create_archive -e '*.log' myproject"
     end
 
-    argparse 'f/type=' F/force d/date h/help -- $argv
+    argparse 'f/type=' F/force d/date 'e/exclude=+' h/help -- $argv
     or return
 
     if set -q _flag_help
@@ -68,7 +72,7 @@ function create_archive --description "Create archive with smart format detectio
     if not string match -qr '^/' "$output"
         set output (pwd)/$output
     end
-    
+
     set output (path normalize "$output")
 
     # -------------------------
@@ -161,15 +165,21 @@ function create_archive --description "Create archive with smart format detectio
     # -------------------------
     # Normalize source paths
     # -------------------------
+
     set srcdir (dirname "$source")
     set srcbase (basename "$source")
+
+    set exclude_args
+    for pat in $_flag_exclude
+        set -a exclude_args --exclude="$pat"
+    end
 
     # -------------------------
     # Create archive
     # -------------------------
     switch $type
         case tar
-            tar -C "$srcdir" -cf "$output" "$srcbase"
+            tar -C "$srcdir" $exclude_args -cf "$output" "$srcbase"
             if test $status -ne 0
                 echo "Error: archive creation failed"
                 rm -f "$output"
@@ -178,14 +188,14 @@ function create_archive --description "Create archive with smart format detectio
 
         case tar.gz
             if command -sq pigz
-                tar -C "$srcdir" -cf - "$srcbase" | pigz >"$output"
+                tar -C "$srcdir" $exclude_args -cf - "$srcbase" | pigz >"$output"
                 if test $pipestatus[1] -ne 0 -o $pipestatus[2] -ne 0
                     echo "Error: archive creation failed"
                     rm -f "$output"
                     return 1
                 end
             else
-                tar -C "$srcdir" -czf "$output" "$srcbase"
+                tar -C "$srcdir" $exclude_args -czf "$output" "$srcbase"
                 if test $status -ne 0
                     echo "Error: archive creation failed"
                     rm -f "$output"
@@ -195,7 +205,7 @@ function create_archive --description "Create archive with smart format detectio
 
         case tar.zst
             if command -sq zstd
-                tar -C "$srcdir" -cf - "$srcbase" | zstd -T0 -o "$output"
+                tar -C "$srcdir" $exclude_args -cf - "$srcbase" | zstd -T0 -o "$output"
                 if test $pipestatus[1] -ne 0 -o $pipestatus[2] -ne 0
                     echo "Error: archive creation failed"
                     rm -f "$output"
