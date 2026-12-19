@@ -638,16 +638,20 @@ create_archive [OPTIONS] <source> [output]
 create_archive [OPTIONS] <source> <dest-dir>/
 ```
 
-| Option           | Description                                                                  |
-| ---------------- | ---------------------------------------------------------------------------- |
-| `-f/--type TYPE` | Archive format: `tar` \| `tar.gz` \| `tgz` \| `tar.zst` (default: `tar.zst`) |
-| `-F/--force`     | Overwrite existing archive without prompting                                 |
-| `-h/--help`      | Show help                                                                    |
+| Option             | Description                                                                  |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `-f/--type TYPE`   | Archive format: `tar` \| `tar.gz` \| `tgz` \| `tar.zst` (default: `tar.zst`) |
+| `-F/--force`       | Overwrite existing archive without prompting                                 |
+| `-d/--date`        | Append today's date (`YYYY-MM-DD`) to the archive name                       |
+| `-e/--exclude PAT` | Exclude files or directories matching `PAT` (repeatable)                     |
+| `-h/--help`        | Show help                                                                    |
 
 - If `output` is omitted, the archive is named after the source
 - If `output` ends with `/`, it is treated as a destination directory
 - Format is inferred from the output filename when `-f` is not given; falls back to `tar.zst`
 - If `-f` is given alongside an output filename that already has a recognised extension, they must agree — a mismatch is an error
+- With `-d`, the date goes before the extension, for example `project_2026-12-04.tar.zst`
+- `-e` can be repeated. A pattern like `.git` matches at any depth. Quote globs such as `'*.log'` so the shell does not expand them
 - Uses `pigz` for parallel `.tar.gz` compression when available
 - Uses `zstd -T0` for multi-threaded `.tar.zst` compression
 - On failure, partial output is removed automatically
@@ -656,11 +660,14 @@ create_archive [OPTIONS] <source> <dest-dir>/
 **Examples:**
 
 ```
-create_archive project
-create_archive project backup.tar.gz
-create_archive -f tar.gz project
-create_archive --force project
-create_archive project ~/backups/
+create_archive myproject
+create_archive myproject backup.tar.gz
+create_archive -f tar.gz myproject
+create_archive --force myproject
+create_archive importantfolder ~/backups/
+create_archive -d myproject
+create_archive -e .git -e node_modules myproject
+create_archive -e '*.log' myproject
 ```
 
 ---
